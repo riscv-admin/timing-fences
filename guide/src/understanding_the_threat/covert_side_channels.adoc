@@ -1,131 +1,143 @@
 [[covert-side-channels]]
 === Covert and Side Channels
 
+==== What is a channel?
+
+A *channel* exists when information can cross a security boundary through an
+observable effect. For example, a user-mode process may learn a value that a
+supervisor-mode operation used, just by observing how long some of its own
+operations take.
+
+Every channel involves someone who produces a signal and someone who observes
+it. The <<glossary-roles,roles of the sender, receiver, and victim>> decide what
+kind of channel it is:
+
+* In a <<glossary-covert-channel,*covert channel*>>, the sender and the receiver
+  are both controlled by the attacker. They collude: the sender encodes a value
+  on purpose, and the receiver decodes it.
+* In a <<glossary-side-channel,*side channel*>>, the signal comes from a victim.
+  The victim's secret-dependent behaviour creates the signal without intending
+  to. The attacker controls only the receiver.
+
+Information can travel through power or electromagnetic signals, through the
+duration of an operation, or through the time needed to use a shared resource.
+This guide focuses on *timing channels*.
+
 [[threat-model]]
 ==== Threat model
 
-The confidentiality assets considered in this guide are data or activity that a
-system policy permits within one security domain but forbids another domain from
-learning. In this guide, a *security domain* is an entity or group of entities
-that the policy treats as a distinct unit of trust and protection. A process,
-privilege mode, sandbox, guest, ASID, VMID, or SDID may identify or help enforce
-a boundary, but none defines a security domain by itself.
+===== What is protected
 
-This discussion trusts the processor's architecturally specified access controls
-and the privileged software that assigns and switches security domains. The
-model assumes that they enforce ordinary functional isolation. It then asks
-whether timing-dependent implementation effects can reveal information across
-the policy boundary. The attacker may run untrusted code only at privilege
-levels allowed by the platform. Typically, the attacker controls only an
-unprivileged application. Other threat models may allow the attacker to control
-code inside a virtual machine or sandbox, but not the host operating system or
-hypervisor.
+The assets are data or activity that a system policy allows inside one
+security domain but forbids another domain from learning.
 
-Security domains can interact through two distinct kinds of timing channel:
-
-* In a *sequential/residual-state* channel, a source domain changes the state of
-  a resource. After a domain switch, a receiver uses that resource and observes
-  the state left behind. Cache contents, predictor history, and reused buffers
-  are examples. This channel requires suitable scheduling and resource reuse,
-  but not simultaneous execution.
-* In a *concurrent/contention* channel, a source and receiver execute during
-  overlapping intervals and contend for a shared resource. This channel
-  requires suitable scheduling, placement, shared hardware, and timing
-  resolution. Sequential state reuse alone does not establish concurrent
-  contention.
-
-A local software attacker needs a way to measure time or compare execution
-progress, such as an accessible clock or counter. A remote attacker instead
-needs a repeatable interaction whose response time remains distinguishable
-through network noise. Power, electromagnetic, acoustic, and other physical
-measurements require physical access and separate measurement models. These
-capabilities do not imply one another. Every security claim must state the
-observations, attacker placement, and number of repetitions it assumes.
-
-[NOTE]
-.Scope and non-goals
-====
-Timing fences do not universally prevent Spectre or replace constant-time
-programming.
-This guide also makes no claim that they mitigate power or electromagnetic
-attacks. Such claims require a platform-specific threat model and mechanisms
-beyond local timing isolation.
-====
+A *security domain* is an entity, or a group of entities, that the policy
+treats as one distinct unit of trust and protection. Hardware and software
+identifiers help to identify or enforce a domain: <<glossary-asid,address-space identifier (ASID)>>,
+<<glossary-vmid,virtual-machine identifier (VMID)>>,
+<<glossary-sdid,supervisor-domain identifier (SDID)>>, privilege level.
 
 
-==== Definitions
+===== What the attacker controls
 
-A channel exists when information can cross a security boundary through an
-observable effect. For example, a channel could allow a user-mode process to
-learn a value used by a supervisor-mode operation. The
-<<glossary-roles,roles of the sender, receiver, and victim>> determine whether a
-mechanism is a covert channel or a side channel:
+In covert channels, the attacker can run code inside the channel-emitting security domain.
+The specifics would depend on the attack scenario: what is the accessible privilege level, memory, ...
+But the attacker is normally not authorized to transmit information accross the security domains.
 
-* In a <<glossary-covert-channel,*covert channel*>>, an attacker-controlled
-  sender and receiver collude to encode and decode a value.
-* In a <<glossary-side-channel,*side channel*>>, a victim unintentionally
-  creates a signal from secret-dependent behaviour, and an attacker controls
-  the receiver.
+It can be transmit information between processes, between virtual machines, extract secret from a TEE, ...
 
-Demonstrating a covert channel does not by itself demonstrate a side-channel
-vulnerability. A side-channel demonstration also needs a victim whose
-secret-dependent behaviour produces a distinguishable signal under the same
-resource-sharing, scheduling, observation, and decoding conditions. Conversely,
-ruling out communication between a colluding sender and receiver rules out
-victim leakage only if the model covers the victim's possible behaviour and all
-of the side-channel attacker's capabilities. A result obtained with restricted
-clocks, placement, or resource sharing supports only a claim with those same
-restrictions.
+Please note that "can run code" may be a fuzzy concept. What about an attacker that cannot modify any instruction,
+but can choose the direction taken by all branches in a program. Can they run code ?
+In this document, it is assumed that if the instructions running are effectively influenced by the attacker, they "can run code" and 
+it is a covert channel vulnerability.
 
-Information can be carried by power or electromagnetic signals, by the duration
-of an operation, or by the time required to use a shared resource. This guide
-focuses on timing channels.
+TODO: beware note
+Please note that some may disagree with that definition and would call a side-channel this example scenario.
+
+
+===== Two kinds of timing channel
+
+Security domains can interact through two different kinds of timing channel:
+
+* In a *sequential/residual-state* channel, the domains run one after the
+  other. The source domain changes the state of a resource. After a domain
+  switch, the receiver uses the same resource and observes the state left
+  behind. Cache contents, predictor history, ...
+  This channel needs suitable scheduling and a microarchitectural resource that both domains use.
+* In a *concurrent/contention* channel, the domains run at the same time. The
+  source and the receiver execute during overlapping intervals and compete for
+  a shared resource. This channel needs suitable scheduling, placement on
+  shared hardware, and enough timing resolution.
+
+===== How the attacker observes
+
+Each kind of attacker needs a different capability:
+
+* A *local software* attacker needs a way to measure time or to compare how
+  fast execution progresses, such as an accessible clock or counter.
+* A *remote* attacker needs a repeatable interaction whose response time stays
+  distinguishable despite network noise.
+* A *physical* attacker measures power, electromagnetic, acoustic, or other
+  physical signals. This requires physical access and a separate measurement
+  model.
+
 
 ==== Architectural and microarchitectural timing
 
-An *architectural timing channel* exists when architecturally specified program
-behaviour depends on a secret and changes observable execution time. Examples
-include branching on the secret, performing a secret-dependent amount of work,
-or using an instruction whose specified latency depends on its operands. This
-is ordinarily considered a software property.
-Security-sensitive software should avoid it when its threat model requires
-behaviour independent of secret data.
+A timing difference can come from what the program does, or from how the
+processor implements it.
+
+An *architectural timing channel* exists when the program's specified behaviour
+depends on a secret and changes its execution time. Examples:
+
+* branching on the secret,
+* doing an amount of work that depends on the secret,
+* using an instruction whose specified latency depends on its operands.
+
+This is normally considered a property of the software. Security-sensitive
+software should avoid it when its threat model requires behaviour that does not
+depend on secret data. This issue is out of the scope of the present document.
 
 A *microarchitectural timing channel* exists when execution changes
-microarchitectural state that later affects an observable latency, even though the
-architectural result remains correct. Caches, predictors, queues, and buffers
-can retain such state after committed or transient execution. For example, a
-fixed instruction sequence may use a secret-dependent load address to select a
-cache line, causing a later access to be faster or slower. Cache
-observation is illustrated in <<example-cache>> and in Flush+Reload experiments.
-cite:[flushreload2014]
+microarchitectural state, and that state later changes an observable latency.
+The architectural result stays correct. Caches, predictors, queues, and buffers
+can keep such state after execution, whether that execution was committed or
+transient.
+For example, a fixed sequence of instructions may load from an
+address that depends on a secret. The load selects a cache line, so a later
+access to that line is faster or slower. <<example-cache>> illustrates cache
+observation, as do Flush+Reload experiments. cite:[flushreload2014]
 
 [NOTE]
 .Constant-time and data-independent execution
 ====
-Constant-time programming is a method for making a specified program behave
-independently of secret data under a stated compiler, platform, and observation
-model. In this guide, *data-independent execution time* means that execution
-time may vary with public inputs or environmental conditions, but not with
-secret data when those other conditions remain fixed. This is usually what
-"constant time" means; it does not require identical elapsed time on every run.
-Neither term automatically covers every microarchitectural effect, remote
-observer, or physical measurement. The observation model remains essential.
+*Constant-time programming* is a method for making a given program behave
+independently of secret data. It holds only under a stated compiler, platform,
+and observation model.
+
+In this guide, *data-independent execution time* means that execution time may
+vary with public inputs or environmental conditions, but not with secret data
+when those other conditions stay the same. This is usually what "constant time"
+means in a security context.
+It does not require every run to take exactly the same time, which would be nearly
+impossible to achieve in a complex microarchitecture.
 ====
 
 ==== Measuring time
 
-Observing a timing channel requires a measurement method, and the available
-methods depend on the implementation and platform. A
-<<glossary-pmu,performance monitoring unit (PMU)>> may expose counters or
-timing-related events, but the platform and privileged software control their
-availability, virtualization, filtering, and state across a domain switch. The
-model therefore neither assumes that a receiver can observe a counter across a
-security boundary nor assumes that counters are unavailable to an attacker.
+To observe a timing channel, the receiver needs a way to measure time. The
+available methods depend on the implementation and the platform.
 
-Restricting or partitioning <<glossary-pmu,PMU>> access can remove one
-measurement method, but it does not remove every timer. Depending on the
-platform and threat model, an attacker may compare progress through an
-accessible clock, repeated interactions, or another shared observable. Remote
-and physical measurements require their own models; local <<glossary-pmu,PMU>>
-access does not imply them.
+A <<glossary-pmu,performance monitoring unit (PMU)>> may expose counters or
+timing-related events. It really depends on the system configuration, on the 
+attack scenario.
+
+Restricting or partitioning <<glossary-pmu,PMU>> access removes one way to
+measure time.
+Properly controlling what domains can access the <<glossary-pmu,PMU>> MUST
+be implemented as a countermeasure against covert channels.
+
+Still, since time is a physical property independent of the targeted chip,
+there always will be indirect ways for the attacker to measure time.
+Removing <<glossary-pmu,PMU>> is a way to increase the attack cost for the attacker,
+but is not a perfect solution.

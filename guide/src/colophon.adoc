@@ -10,14 +10,17 @@ instructions.
 Familiarity with current RISC-V specifications is assumed.
 In this guide, a *security domain* is an entity or group of entities that a
 security policy treats as a distinct unit of trust and protection. It may
-correspond to a process, virtual machine, operating system, tenant, or trusted
-execution environment. It is not defined merely by an ASID, VMID, SDID, or
-privilege level.
+correspond to a process, virtual machine, operating system or trusted
+execution environment. It is not defined merely by an
+<<glossary-asid,address-space identifier (ASID)>>,
+<<glossary-vmid,virtual-machine identifier (VMID)>>,
+<<glossary-sdid,supervisor-domain identifier (SDID)>>, or privilege level, 
+but by the combination of these and other security-defining policy state.
 
 *Timing isolation* means that, within the stated threat and observation model,
 no effect of activity on one side of a specified policy boundary can be observed
-through timing on the other side. The glossary in <<covert-side-channels>>
-defines the remaining terms used in this guide.
+through timing on the other side. The <<glossary,glossary>> defines the
+remaining terms used in this guide.
 
 This guide is non-normative.
 
