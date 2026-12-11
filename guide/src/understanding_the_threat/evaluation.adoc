@@ -1,13 +1,259 @@
 [[covert_evaluation]]
-=== Evaluating covert channels
+=== Evaluating Covert Channels
 
-The possibility of preventing covert channels in the microarchitecture implies evaluating them.
-Are covert channels possible? How much data can they transmit per second?
+Because the designer's goal is to prevent covert channels, they need a way to
+detect them and to evaluate how dangerous they are.
 
-The question of how to evaluate covert channels accurately and efficiently is not settled: there is no single technique used for that purpose.
-As a communication channel, a covert channel has a channel capacity, as defined by C. Shannon, i.e. a maximum information transmission bandwidth.
+Three different metrics are usually reported to characterize an existing covert channel:
+
+* *Throughput*: how many symbols the sender transmits per second.
+* *Error rate*: how often a given decoder gets a symbol wrong. The decoder is
+  the element that translates an observation (e.g. the time taken by a memory
+  operation) into a symbol (e.g. part of the secret value).
+* *Dependence*: how much the observation depends on the input.
+  <<glossary-mi,Mutual information (MI)>> measures it, for a chosen input
+  distribution.
+
+*Channel capacity* is a different quantity. It is the theoretical maximum rate that a channel model can achieve.
+
+A channel can be evaluated in two ways: by experiment or by formal proof.
 
 ==== Experimental evaluation
 
+Experimental evaluation consists of trying to create covert channels
+experimentally, and characterizing them.
+Each experiment tests a given scenario: by nature, it cannot be exhaustive.
 
+
+===== A covert channel test structure
+
+A covert channel test must follow the structure of the covert channel itself.
+
+1. Select the microarchitectural state that supports the channel and is the
+focus of this test, e.g. a BHT predictor, an L1D cache, ...
+This state defines the set of possible symbols sent over the channel.
+2. Develop the sender's software. Given a value drawn uniformly from the
+possible symbols, the sender's goal is to send this symbol to the receiver with
+the highest probability, by forcing the microarchitectural state to a certain
+value.
+3. Switch security domains: the sender and the receiver belong to different
+security domains.
+A covert channel test is therefore also a test of the security domain switch
+logic and of its implementation.
+4. The receiver's work can often be split into two parts. First, the
+observation measures the timing of a specific operation. Then, from one or
+several observations, the receiver assigns a probability to each symbol of the
+set. The received symbol is the one with the highest probability.
+
+This test structure should be repeated for every microarchitectural state.
+
+===== Experimental results
+
+Such tests usually cannot transmit information perfectly:
+
+* the sender may not be able to force the microarchitectural state to the
+  intended value;
+* the state may be modified by the execution of other programs, or by the
+  execution of the test program itself;
+* the observation may be noisy: no precise timer, measurement over a network, ...
+
+Thus, the receiver is not certain to correctly receive the symbol sent over
+the channel.
+
+The result of a test campaign is best summarized by a *probability matrix*
+(or confusion matrix). Each row corresponds to a symbol `i` sent, each column
+to a symbol `j` received, and each cell holds the estimated probability
+`P(received = j | sent = i)`, i.e. the number of times `j` was received when
+`i` was sent, divided by the number of times `i` was sent.
+
+The matrix tells at a glance how good the channel is:
+
+* A perfect channel has a diagonal matrix: each symbol is always received
+  correctly.
+* A closed channel has identical rows: the received symbol does not depend on
+  the symbol sent. The receiver may still decode the right symbol by chance,
+  with probability `1/N` for `N` symbols.
+* A real channel lies in between. Even a weak dependence can be amplified by
+  repetition and error-correcting codes, so a matrix that is "almost" uniform
+  does not mean that the channel is unusable.
+
+The error rate is one minus the average of the diagonal. The mutual
+information between the sent and received symbols is computed from the same
+matrix and the input distribution (uniform here). It is
+expressed in bits per symbol. Multiplied by the symbol rate, it gives a
+throughput in bits per second.
+
+For example, with two symbols and 10,000 trials per symbol, a test could
+produce the following synthetic matrix:
+
+[cols="1,1,1",options="header"]
+|===
+|Sent \ Received |0 |1
+|0 |0.62 |0.38
+|1 |0.35 |0.65
+|===
+
+The error rate is 36.5%, which seems bad, but the mutual information is about
+0.05 bit per symbol: the channel exists and leaks.
+
+Because the matrix is estimated from a finite number of trials, its rows are
+never exactly identical, even for a closed channel. The estimated mutual
+information is therefore always slightly positive. A *noise threshold* is
+needed to decide whether a measured dependence is significant:
+
+* Run a negative control: the same test where the sender's symbol is not used,
+  or where the mitigation is known to be effective. The mutual information
+  measured in this case gives the noise floor of the setup.
+* Alternatively, shuffle the association between sent and received symbols
+  many times and compute the mutual information of each shuffled sample. A
+  measured value above, for example, the 95th percentile of these shuffled
+  values is unlikely to be due to chance. cite:[chothia2011]
+* Run a positive control on the unmitigated design, for example without 
+  switching security domains between sender and receiver, 
+  to check that the test can detect the channel at all.
+
+The threshold decreases when the number of trials increases. A result below the
+threshold is not a proof that the channel is closed: it only means that the
+channel, if it exists, is smaller than what this test can detect with this
+number of trials.
+
+
+
+[[formal_evaluation]]
 ==== Formal evaluation
+
+===== What must be proven
+
+A timing isolation property is a *noninterference* property. It compares two executions:
+
+. The secret state of the source differs between the two executions.
+. Everything else the receiver can see is the same: public inputs, allowed
+  interactions, schedule, and the receiver's initial state.
+. The proof shows that the receiver's observations are the same in both
+  executions.
+
+Because it relates two executions, this kind of property is called a
+*2-safety property*. Usual functional assertions cannot
+express it directly: they check one execution at a time. Having the same
+<<glossary-isa,ISA>> traces is not enough either: two executions can produce
+the same values but take different times.
+
+Several techniques let a hardware designer prove such properties on the
+<<glossary-rtl,register-transfer level (RTL)>> description of their design
+today. They mostly rely on the same formal engines used for functional
+verification: commercial model checkers (Cadence Jasper, Synopsys VC Formal,
+Siemens Questa Formal) or open-source ones (Yosys/SymbiYosys).
+
+===== Self-composition: two copies of the design
+
+The most direct approach is to build a *miter*: instantiate two copies of
+the design in a verification wrapper, and write the 2-safety property as
+ordinary assertions on this wrapper.
+
+. Constrain the public inputs of both copies to be equal at every cycle.
+. Leave the secret inputs, or the secret part of the initial state, free and
+  independent in each copy.
+. Assert that the observations visible to the receiver are equal at every
+  cycle. For a timing property, the observation includes *when* events occur:
+  when an instruction retires, when a memory request is issued, when the
+  pipeline stalls, ...
+
+A model checker then either proves the assertion or returns a counterexample:
+two concrete executions, differing only by the secret, whose timings diverge.
+Such a counterexample is directly useful to the designer, as it points to the
+leaking structure.
+
+Bounded model checking only explores a limited number of cycles from reset. A
+bounded proof is useful to find bugs, but is not a proof for all executions.
+Unbounded proofs need an *inductive* argument, which is the main difficulty for
+large designs.
+
+Unique Program Execution Checking (UPEC) cite:[upec2019] solves this
+difficulty by asserting that the *microarchitectural state* of both copies
+stays equal, except for an explicit list of state elements allowed to hold the
+secret. This state-equality property is often inductive, so that it can be
+proven with only a few cycles of analysis, even on complex out-of-order cores.
+UPEC-DIT cite:[upecdit2024] applies the same method to data-independent timing:
+it proves that the execution time of selected instructions does not depend on
+their operands. It found a data-dependent timing violation in the Ibex
+RISC-V core and scaled to the BOOM out-of-order core.
+
+===== Leakage contracts
+
+A hardware-software *leakage contract* states, at the ISA level, what the
+hardware is allowed to leak: for example, the program counter and the addresses
+of memory accesses, but not the data values. cite:[contracts2021] Software
+developers then only need to reason about the contract, not about the
+microarchitecture.
+
+The hardware designer proves that the RTL satisfies the contract with the
+same two-copy construction: if two executions produce the same contract trace,
+then their timing must be the same. LeaVe cite:[leave2023] gave the first such
+proofs on open-source RISC-V processors. Contract Shadow Logic
+cite:[shadowlogic2025] adds shadow logic, removed before synthesis, that
+extracts the ISA trace from the design itself, which makes such proofs
+practical on out-of-order processors.
+
+===== Information flow tracking
+
+Another family of techniques adds *taint* logic to the design. Each signal
+gets a shadow bit that tells whether its value depends on the secret, and the
+taint logic propagates this bit through the design. The designer then checks
+that no taint reaches the observations of the receiver.
+
+Classical information flow tracking only follows *values*. It does not see
+that the *time* at which a value arrives depends on the secret. Clepsydra
+cite:[clepsydra2017] extends the taint logic to track timing flows, and can be
+combined with a formal tool to prove constant-time execution. CellIFT
+cite:[cellift2022] instruments designs at the cell level and scales to complex
+RISC-V cores, but in simulation: it detects leaks for the tested programs, it
+does not prove their absence.
+
+Commercial tools offer formal information flow checking: Cadence Jasper
+Security Path Verification (SPV) and Synopsys VC Formal Security Verification
+(FSV). They prove that data cannot propagate from a source to a destination.
+They are primarily intended for explicit data paths, so a timing flow must be
+expressed as an explicit destination, e.g. a stall or valid signal, to be
+checked.
+
+A big hurdle with this technique is how to determine what should be secret.
+It is often quite complex to ascertain. For example, in a cryptographic 
+algorithm, not only the key should be secret, but also intermediate values
+during the computation.
+
+===== Secure-by-construction design
+
+Instead of verifying the design after it is written, the designer can use
+a hardware description language whose type system enforces timing-sensitive
+noninterference. SecVerilog cite:[secverilog2015] extends Verilog with
+security labels, and the type checker rejects designs where a secret
+influences the timing of a public signal. Xenon cite:[xenon2021] proves that a
+Verilog design runs in constant time, and gives counterexamples to help the
+designer fix leaks.
+
+These approaches give strong guarantees, but require annotating or rewriting
+the design, which is costly for an existing processor.
+
+===== Proving a timing fence
+
+A timing fence is a good target for formal verification, because its
+guarantee can be expressed as a state-equality property:
+
+. Instantiate two copies of the core, and let them start from arbitrary,
+  different microarchitectural states, representing two different histories
+  before the fence.
+. Constrain both copies to have the same architectural state and the same
+  inputs from the fence onward.
+. Assert that both copies complete the fence at the same cycle and that,
+  after it, all microarchitectural state in the scope of the fence is equal,
+  except for state securely partitioned by the named boundary.
+
+If the fence resets or partitions every relevant state element, this property
+is inductive and can be proven without simulating long programs: it is the
+UPEC approach applied to the security domain switch.
+The requirement that the fence completes at the same cycle prevents its 
+own latency from leaking the history.
+
+The hardware proof is only half of the argument. The operating system must
+use the fence at every domain switch, pad the switch latency, and partition
+the state that the fence excludes, such as shared caches.

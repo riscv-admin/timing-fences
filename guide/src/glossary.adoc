@@ -1,0 +1,152 @@
+[[glossary]]
+== Glossary
+
+[cols="1,4",options="header"]
+|===
+|Term |Meaning in this guide
+
+|[[glossary-roles]]Sender (Trojan), receiver (Spy), and victim
+|In a covert channel, a sender deliberately varies a shared observable and a
+receiver decodes it. In a side channel, a victim unintentionally varies the
+observable and an attacker controls the receiver.
+
+|[[glossary-covert-channel]]Covert channel
+|A communication path that a colluding sender and receiver deliberately use
+across a policy boundary.
+
+|[[glossary-side-channel]]Side channel
+|A means by which an attacker-controlled receiver observes unintended effects
+of a victim's secret-dependent behaviour.
+
+|[[glossary-architectural-access]]Architectural access
+|A read or other operation that the architecture's specified access-control and
+execution semantics permit and complete.
+
+|[[glossary-transient-secret-access]]Transient secret access
+|Microarchitectural use of a value before the processor resolves a prediction,
+fault, permission check, or other condition. The value need not become
+architecturally visible to the attacker.
+|===
+
+[[glossary-acronyms]]
+=== Acronyms and abbreviations
+
+[cols="1,4",options="header"]
+|===
+|Acronym |Expansion and meaning
+
+|[[glossary-abi]]ABI
+|Application binary interface. The binary-level contract between software
+components and the execution environment.
+
+|[[glossary-asid]]ASID
+|Address-space identifier. An identifier used to distinguish address spaces in
+address-translation state.
+
+|[[glossary-bht]]BHT
+|Branch history table. A branch-predictor structure that records information
+about earlier branch outcomes.
+
+|[[glossary-cmo]]CMO
+|Cache-management operation. An operation that manages a specified cache block,
+for example by cleaning or invalidating it.
+
+|[[glossary-cpu]]CPU
+|Central processing unit.
+
+|[[glossary-csr]]CSR
+|Control and status register. A RISC-V register used to control or report
+architectural state.
+
+|[[glossary-diel]]DIEL
+|Data-independent execution latency. A latency property defined by the RISC-V
+cryptography extensions for specified instructions and operands.
+
+|[[glossary-dma]]DMA
+|Direct memory access. Memory access performed by a device or other agent
+without instruction-by-instruction processor control.
+
+|[[glossary-dram]]DRAM
+|Dynamic random-access memory.
+
+|[[glossary-hpm]]HPM
+|Hardware performance monitoring. RISC-V HPM counters count
+implementation-selected hardware events.
+
+|[[glossary-isa]]ISA
+|Instruction set architecture. The software-visible instruction and execution
+contract of a processor.
+
+|[[glossary-kvm]]KVM
+|Kernel-based Virtual Machine. The Linux virtualization subsystem.
+
+|[[glossary-llc]]LLC
+|Last-level cache. The final cache level before main memory in the considered
+cache hierarchy.
+
+|[[glossary-mds]]MDS
+|Microarchitectural Data Sampling. A family of implementation-specific
+disclosure attacks that sample data from internal microarchitectural structures.
+
+|[[glossary-mi]]MI
+|Mutual information. A measure of statistical dependence between variables.
+
+|[[glossary-privilege-modes]]M, S, HS, U, VS, and VU
+|Machine, supervisor, hypervisor-extended supervisor, user, virtual supervisor,
+and virtual user modes, respectively.
+
+|[[glossary-nop]]NOP
+|No operation. An instruction with no architecturally visible result other than
+advancing execution and any effects explicitly assigned to that instruction.
+
+|[[glossary-opensbi]]OpenSBI and SBI
+|OpenSBI is an open-source implementation of the RISC-V Supervisor Binary
+Interface (SBI).
+
+|[[glossary-os]]OS
+|Operating system.
+
+|[[glossary-pmu]]PMU
+|Performance monitoring unit. Hardware that provides counters or events for
+observing processor activity.
+
+|[[glossary-ridl]]RIDL
+|Rogue In-Flight Data Load. A microarchitectural data-sampling attack described
+for affected processors.
+
+|[[glossary-rtl]]RTL
+|Register-transfer level. The hardware description level, e.g. in Verilog or
+VHDL, at which a design is written and formally verified before synthesis.
+
+|[[glossary-rv32-rv64]]RV32 and RV64
+|The 32-bit and 64-bit RISC-V base architecture families, respectively.
+
+|[[glossary-rvwmo]]RVWMO
+|RISC-V weak memory ordering. The memory-consistency model used by the base
+RISC-V architecture.
+
+|[[glossary-sdid]]SDID
+|Supervisor-domain identifier. A proposed identifier for selecting a
+supervisor-domain timing boundary.
+
+|[[glossary-smt]]SMT
+|Simultaneous multithreading. Concurrent execution of multiple hardware threads
+on one physical processor core.
+
+|[[glossary-sram]]SRAM
+|Static random-access memory.
+
+|[[glossary-tlb]]TLB
+|Translation lookaside buffer. A cache of address-translation information.
+
+|[[glossary-tsr-vtsr]]TSR and VTSR
+|Trap `SRET` and virtual trap `SRET`. Status-register controls that restrict
+execution of the supervisor-return instruction.
+
+|[[glossary-vcpu-vm]]vCPU and VM
+|Virtual central processing unit and virtual machine, respectively.
+
+|[[glossary-vmid]]VMID
+|Virtual-machine identifier. An identifier used to distinguish virtual-machine
+address-translation state.
+|===
