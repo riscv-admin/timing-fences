@@ -221,39 +221,39 @@ It is often quite complex to ascertain. For example, in a cryptographic
 algorithm, not only the key should be secret, but also intermediate values
 during the computation.
 
-===== Secure-by-construction design
+// ===== Secure-by-construction design
 
-Instead of verifying the design after it is written, the designer can use
-a hardware description language whose type system enforces timing-sensitive
-noninterference. SecVerilog cite:[secverilog2015] extends Verilog with
-security labels, and the type checker rejects designs where a secret
-influences the timing of a public signal. Xenon cite:[xenon2021] proves that a
-Verilog design runs in constant time, and gives counterexamples to help the
-designer fix leaks.
+// Instead of verifying the design after it is written, the designer can use
+// a hardware description language whose type system enforces timing-sensitive
+// noninterference. SecVerilog cite:[secverilog2015] extends Verilog with
+// security labels, and the type checker rejects designs where a secret
+// influences the timing of a public signal. Xenon cite:[xenon2021] proves that a
+// Verilog design runs in constant time, and gives counterexamples to help the
+// designer fix leaks.
 
-These approaches give strong guarantees, but require annotating or rewriting
-the design, which is costly for an existing processor.
+// These approaches give strong guarantees, but require annotating or rewriting
+// the design, which is costly for an existing processor.
 
-===== Proving a timing fence
+// ===== Proving a timing fence
 
-A timing fence is a good target for formal verification, because its
-guarantee can be expressed as a state-equality property:
+// A timing fence is a good target for formal verification, because its
+// guarantee can be expressed as a state-equality property:
 
-. Instantiate two copies of the core, and let them start from arbitrary,
-  different microarchitectural states, representing two different histories
-  before the fence.
-. Constrain both copies to have the same architectural state and the same
-  inputs from the fence onward.
-. Assert that both copies complete the fence at the same cycle and that,
-  after it, all microarchitectural state in the scope of the fence is equal,
-  except for state securely partitioned by the named boundary.
+// . Instantiate two copies of the core, and let them start from arbitrary,
+//   different microarchitectural states, representing two different histories
+//   before the fence.
+// . Constrain both copies to have the same architectural state and the same
+//   inputs from the fence onward.
+// . Assert that both copies complete the fence at the same cycle and that,
+//   after it, all microarchitectural state in the scope of the fence is equal,
+//   except for state securely partitioned by the named boundary.
 
-If the fence resets or partitions every relevant state element, this property
-is inductive and can be proven without simulating long programs: it is the
-UPEC approach applied to the security domain switch.
-The requirement that the fence completes at the same cycle prevents its 
-own latency from leaking the history.
+// If the fence resets or partitions every relevant state element, this property
+// is inductive and can be proven without simulating long programs: it is the
+// UPEC approach applied to the security domain switch.
+// The requirement that the fence completes at the same cycle prevents its 
+// own latency from leaking the history.
 
-The hardware proof is only half of the argument. The operating system must
-use the fence at every domain switch, pad the switch latency, and partition
-the state that the fence excludes, such as shared caches.
+// The hardware proof is only half of the argument. The operating system must
+// use the fence at every domain switch, pad the switch latency, and partition
+// the state that the fence excludes, such as shared caches.
