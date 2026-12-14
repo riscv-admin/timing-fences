@@ -1,20 +1,50 @@
 [[temporal-partitioning]]
 === Temporal Partitioning
 
-Temporal partitioning means that at any given time, the microarchitectural state is exclusively associated with a single security domain.
+==== Principle
 
-For example, branch predictors are not always cleared when switching between processes, or when changing the privilege level. In this case, it becomes possible for an attacker to create a covert channel leveraging this microarchitectural state.
+With *temporal partitioning*, one security domain at a time uses a
+timing-relevant resource. At each switch, the incoming domain must not observe
+any timing effect caused by the outgoing domain in that resource.
 
-To prevent covert channels, switching to a new domain requires flushing the entire microarchitectural state. 
-Branch predictors state must flushed, cache memories must be flushed, finite state machined must be reseted into a default state, ... and erasing state must be done in a constant-time manner.
+This protects against sequential/residual-state channels. It does not protect
+against contention on resources that domains use at the same time.
 
-The word *flushed* is used here as a generic term, that can recoup different techniques.
-In modern cores, branch predictor state and cache memories are implemented with SRAMs and can use kB or MB of data. Actually forcing the entries to zero would be prohibitively time consuming.
+For example, the branch-predictor history left by one process can change the
+predictions made for the next process. Temporal partitioning resets or
+isolates this history at the switch.
 
-For branch predictor state, it is enough to *invalidate* the entries (setting the _valid_ bit to 0).
-Invalid entries should never be read, and will eventually be overwritten.
+Caches are only one part of the problem. The replacement policy, the prefetch
+state, the occupancy of queues, and the arbitration metadata can also change
+the timing of later execution.
 
-Write-through cache memory entries can similarly be invalidated.
-But the more popular write-back cache memories cannot use this simple solution, since _dirty_ entries must be written back in the memory hierarchy to ensure memory coherence.
-Therefore, hardware and software must cooperate to write back dirty entries in a constant-time manner, whatever the number of entries to write-back (thus assuming the worst-case scenario).
-If security is a primary concern, transitioning from write-back to write-through cache memories should be considered in the performance vs security trade-off.
+
+==== What "flushing" really means
+
+"Flushing" a resource hides three separate requirements:
+
+* *Invalidation* makes old entries inaccessible to later lookups. It does not
+  need to overwrite their content.
+* *Draining* stops the activity started by the outgoing domain (pending
+  requests, fills, write-backs, ...) from changing what the incoming domain
+  observes.
+* *History-independent release* means that the time when the handoff ends, and
+  its visible effects, do not reveal the outgoing domain's history. Typically,
+  it means that draining and invalidation must be constant-time.
+
+Each requirement is needed.
+
+[NOTE]
+.Example: write-back caches
+====
+Write-back caches illustrate these rules.
+
+* A dirty line cannot simply be discarded: data would be lost, or coherence
+  violated. It must be written back higher in the memory hierarchy.
+* But the write-back work itself can reveal the number, the order, or the delay
+  of dirty lines.
+
+A design can use write-through caches, a protected write-back procedure, or
+another release protocol. Whatever the choice, it must give both correct data
+and timing independence for the stated observers.
+====

@@ -1,16 +1,58 @@
 [[spatial-partitioning]]
 === Spatial Partitioning
 
-Spatial partitioning means that, at the same point in time, different security domains have separate, dedicated microarchitectural resources. This approach prevents direct interference between domains without requiring frequent state flushes. However, it may require additional hardware support and careful resource allocation to avoid inefficiencies. Two variants of spatial partitioning are frequently used:
+==== Principle
 
-* *Tag-based partitioning* assigns a tag value to each microarchitectural resource entry, indicating the associated security domain. Since tag-based partitioning can dynamically adjust the proportion of entries allocated to each security domain, it allows for a high-performance solution. However, it does not protect against covert channels efficiently: entry allocation itself can be exploited as a covert channel.
+With *spatial partitioning*, domains that are active at the same time each get
+their own share of a timing-relevant resource. This can prevent contention on
+that resource without a flush at every switch.
 
-Nevertheless, tag-based partitioning is an efficient countermeasure in some specific cases. For example, branch target injection denotes the attacker's ability to control the predicted branch target.
-In some Spectre attacks, branch target injection is used from user code to force the core to mispredict at a specific location in kernel code in order to trigger a Spectre gadget.
-In this case, tag-based partitioning prevents the user code from influencing the kernel-level predictions.
+Spatial partitioning only protects the resources that are actually partitioned.
+A shared resource that is left out (for example a memory controller) can still
+be used to create contention.
 
-// branch target injection
+It also only holds while each share stays with the same domain. If a share is
+reassigned to another domain, it may still hold state from its previous owner,
+so the new owner must be protected by <<temporal-partitioning,temporal partitioning>>. 
+Time-protection should therefore combines spatial and temporal partitioning.
 
-* *Static partitioning* is required to prevent covert channels. In this approach, resource allocation remains constant for the lifetime of any security domain, ensuring that no unintended information leakage occurs.
-It implies, for example, partitioning a cache memory, effectively splitting it into two or more sub-memories. The associated performance cost, due to halving the cache, may be high and must be evaluated with respect to the cost of security domain switching.
+==== Tagging is not equivalent to full partitioning
+
+A *tag* records the owner of an entry, part of a share of a resource, with an identifier.
+A lookup from one domain then cannot use an entry of another domain.
+
+This is useful. For example, it prevents user code from selecting a branch
+prediction installed by kernel code.
+
+But a tag alone does not isolate capacity, how many entries belong to each domain. 
+Domains can still evict each other's entries from a shared set. 
+A tag also leaves mechanisms shared: replacement history, prefetch state, miss queues, 
+ports and banks, arbitration.
+
+Each of them can turn one domain's activity into a timing difference observed
+by another domain.
+
+Thus a tag can be used to improve the security of the system, but does not
+prevent covert channels.
+
+==== Building a secure partition
+
+A secure spatial design MUST explain how it handles all these effects within
+its scope. It can:
+
+* reserve fixed ways, banks, queue slots, or bandwidth for each domain,
+* or use a dynamic allocation policy that keeps the same noninterference
+  property.
+
+Static partitioning is the simplest policy, but it is not the only one. Its
+cost is reserved capacity that may stay idle, and less freedom to adapt to the
+workload. A dynamic policy adapts better, but then allocation, revocation, and
+their visibility become part of the security model.
+
+==== Combining with temporal partitioning
+
+Spatial and temporal partitioning work together:
+
+* a share that stays with its owner across a switch needs no cleanup,
+* a share given to another domain needs a cleanup procedure.
 

@@ -1,11 +1,36 @@
 [[scrambling]]
 === Scrambling
 
-A probabilistic alternative to temporal and spatial partitioning is to scramble microarchitectural state.
-Using the cache memory example, and assuming a set-associative cache, one covert channel danger is that the spy can determine if a cache line has been accessed by the trojan and in which set it is located.
-The designer can "scramble" the selected set with a keyed pseudorandom function applied to the _set selector bits_ of the address.
-If the security domain changes, the key is changed as well, making all the cache line entries obsolete.
-If execution returns to the initial security domain, the initial key is reestablished and old entries become valid again.
-It is still necessary to modify the cache behavior to account for the scrambling: for example, a collision (same tag, same set) with a different key should not assume that it is the same cache line.
+==== Principle
 
-The probabilistic nature of this countermeasure does not provide the same security guarantee as temporal and spatial partitioning; however, it is expected to have low overhead.
+*Scrambling* is a probabilistic alternative to temporal and spatial
+partitioning.
+
+In a set-associative cache, the set of an address is normally a fixed function
+of the address. The attacker can predict it, and can choose addresses that fall
+into the same set as the victim's. With scrambling, the set is computed from the
+address and a secret key, specific to the domain. The attacker can no longer
+predict which addresses collide.
+
+For example, ScatterCache applies this idea to a skewed-associative cache. It
+removes the fixed relations between addresses and cache sets.
+cite:[scattercache2019]
+
+==== Unpredictable is not isolated
+
+Scrambling does not give noninterference:
+
+* the cache is still finite, so two domains can still collide and evict each
+  other,
+* miss handling and arbitration are still shared, and can still change timing,
+* an attacker that repeats observations can detect a statistical effect, even
+  without choosing a precise set.
+
+The security argument of ScatterCache is therefore tied to its mapping, its
+cache organisation, and its attacker model. It also adds a key management
+requirement to the system.
+
+Scrambling makes some targeted observations harder. In exchange, it adds the
+cost of key management and rekeying, and the remaining channel still has to be
+evaluated.
+

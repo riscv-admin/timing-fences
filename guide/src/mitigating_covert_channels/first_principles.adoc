@@ -1,13 +1,37 @@
 [[first-principles]]
 === First Principles
 
-To counter covert channels, designers must guarantee timing independence across security domains :
+The goal is *timing noninterference*: the execution of one security domain
+must not change the timing that another domain observes, according to the
+<<threat-model,threat model>>.
 
-[quote]
-The timing of execution in a security domains must be independant from the execution in other security domains.
+==== Two problems to solve
 
-Easier said than done, how to design a microarchitecture respecting this principle is still largely unknown.
+The two kinds of timing channel need different protections:
 
-Today, the consensus is to guarantee state partioning, mainly in its two flavors temporal and spatial partioning.
-Temporal partitioning, discussed in <<temporal-partitioning>>, focuses on how to properly execute security domains, one at a time.
-Wherease spatial partitioning (<<spatial-partitioning>>), discusses how to have security domains coexisting in the microarchitecure to switch quickly between domains.
+* Against a *sequential/residual-state* channel, the receiver must not observe
+  the state left by an earlier domain after a switch.
+* Against a *concurrent/contention* channel, domains that run at the same time
+  must not change each other's access latency or progress through a shared
+  resource.
+
+Controlling execution and microarchitectural state is both the hardware and
+the software responsability, with the operating system playing a critical role.
+This idea is called *time protection*. cite:[timeprotection2019]
+
+==== Three approaches
+
+There are three main ways to protect a shared resource:
+
+* *Temporal partitioning*: give the resource to one domain at a time, and clean
+  it at each switch. See <<temporal-partitioning>>.
+* *Spatial partitioning*: give each domain its own isolated share of the resource.
+See <<spatial-partitioning>>.
+* *Scrambling*: make the mapping of the resource unpredictable for the
+  attacker. See <<scrambling>>.
+
+// The rest of the chapter covers what a complete claim also needs:
+
+// * who owns each resource and how handoffs happen, in <<system-boundaries>>,
+// * what software must do, in <<software-lifecycle>>,
+// * how to support a claim with experiments, in <<covert_evaluation>>.
