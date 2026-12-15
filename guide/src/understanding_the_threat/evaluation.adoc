@@ -146,7 +146,7 @@ Siemens Questa Formal) or open-source ones (Yosys/SymbiYosys).
 
 ===== Self-composition: two copies of the design
 
-The most direct approach is to build a *miter*: instantiate two copies of
+The most direct approach is to build a miter: instantiate two copies of
 the design in a verification wrapper, and write the 2-safety property as
 ordinary assertions on this wrapper.
 
@@ -165,11 +165,11 @@ leaking structure.
 
 Bounded model checking only explores a limited number of cycles from reset. A
 bounded proof is useful to find bugs, but is not a proof for all executions.
-Unbounded proofs need an *inductive* argument, which is the main difficulty for
+Unbounded proofs need an inductive argument, which is the main difficulty for
 large designs.
 
 Unique Program Execution Checking (UPEC) cite:[upec2019] solves this
-difficulty by asserting that the *microarchitectural state* of both copies
+difficulty by asserting that the microarchitectural state of both copies
 stays equal, except for an explicit list of state elements allowed to hold the
 secret. This state-equality property is often inductive, so that it can be
 proven with only a few cycles of analysis, even on complex out-of-order cores.
@@ -201,8 +201,8 @@ gets a shadow bit that tells whether its value depends on the secret, and the
 taint logic propagates this bit through the design. The designer then checks
 that no taint reaches the observations of the receiver.
 
-Classical information flow tracking only follows *values*. It does not see
-that the *time* at which a value arrives depends on the secret. Clepsydra
+Classical information flow tracking only follows values. It does not see
+that the time at which a value arrives depends on the secret. Clepsydra
 cite:[clepsydra2017] extends the taint logic to track timing flows, and can be
 combined with a formal tool to prove constant-time execution. CellIFT
 cite:[cellift2022] instruments designs at the cell level and scales to complex
@@ -220,40 +220,3 @@ A big hurdle with this technique is how to determine what should be secret.
 It is often quite complex to ascertain. For example, in a cryptographic 
 algorithm, not only the key should be secret, but also intermediate values
 during the computation.
-
-// ===== Secure-by-construction design
-
-// Instead of verifying the design after it is written, the designer can use
-// a hardware description language whose type system enforces timing-sensitive
-// noninterference. SecVerilog cite:[secverilog2015] extends Verilog with
-// security labels, and the type checker rejects designs where a secret
-// influences the timing of a public signal. Xenon cite:[xenon2021] proves that a
-// Verilog design runs in constant time, and gives counterexamples to help the
-// designer fix leaks.
-
-// These approaches give strong guarantees, but require annotating or rewriting
-// the design, which is costly for an existing processor.
-
-// ===== Proving a timing fence
-
-// A timing fence is a good target for formal verification, because its
-// guarantee can be expressed as a state-equality property:
-
-// . Instantiate two copies of the core, and let them start from arbitrary,
-//   different microarchitectural states, representing two different histories
-//   before the fence.
-// . Constrain both copies to have the same architectural state and the same
-//   inputs from the fence onward.
-// . Assert that both copies complete the fence at the same cycle and that,
-//   after it, all microarchitectural state in the scope of the fence is equal,
-//   except for state securely partitioned by the named boundary.
-
-// If the fence resets or partitions every relevant state element, this property
-// is inductive and can be proven without simulating long programs: it is the
-// UPEC approach applied to the security domain switch.
-// The requirement that the fence completes at the same cycle prevents its 
-// own latency from leaking the history.
-
-// The hardware proof is only half of the argument. The operating system must
-// use the fence at every domain switch, pad the switch latency, and partition
-// the state that the fence excludes, such as shared caches.

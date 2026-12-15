@@ -51,8 +51,10 @@ but can choose the direction taken by all branches in a program. Can they run co
 In this document, it is assumed that if the instructions running are effectively influenced by the attacker, they "can run code" and 
 it is a covert channel vulnerability.
 
-TODO: beware note
+[CAUTION]
+====
 Please note that some may disagree with that definition and would call a side-channel this example scenario.
+====
 
 
 ===== Two kinds of timing channel
@@ -105,8 +107,7 @@ can keep such state after execution, whether that execution was committed or
 transient.
 For example, a fixed sequence of instructions may load from an
 address that depends on a secret. The load selects a cache line, so a later
-access to that line is faster or slower. <<example-cache>> illustrates cache
-observation, as do Flush+Reload experiments. cite:[flushreload2014]
+access to that line is faster or slower. cite:[flushreload2014]
 
 [NOTE]
 .Constant-time and data-independent execution
