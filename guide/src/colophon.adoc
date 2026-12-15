@@ -4,7 +4,7 @@
 This short, non-normative guide is intended for hardware designers, security
 researchers, and operating-system and hypervisor architects who assess covert
 channels in RISC-V systems. It explains how to state a timing-isolation claim,
-select and evaluate mitigations, and reason about the proposed timing-fence
+select and evaluate mitigations, and reason about the timing-fence
 instructions.
 
 Familiarity with current RISC-V specifications is assumed.

@@ -1,0 +1,119 @@
+[[complementary-mechanisms]]
+=== Complementary RISC-V Mechanisms
+
+Several existing RISC-V mechanisms help against timing channels. Each one
+addresses a specific observation, or a specific point of a domain switch. They
+are options to evaluate against the <<threat-model,threat model>>.
+
+
+==== Data-independent latency: `Zkt` and `Zvkt`
+
+`Zkt` requires a
+<<glossary-diel,data-independent execution latency (DIEL)>> for a listed subset
+of scalar RV32 or RV64 instructions, when they are implemented.
+Loads, stores, and conditional branches are not in the subset.
+
+`Zvkt` does the same for a list of vector instructions. It can be built on an
+embedded (`Zve*`) or an application (`V`) vector base. Its property applies to
+data operands, including masked-off elements. It does not apply to `vl`,
+`vtype`, mask control, immediates, or explicitly exempt control operands.
+cite:[riscv-crypto-scalar-20240411,riscv-crypto-vector-20240411]
+
+This is a contract on instruction execution latency but it does not cover
+instruction sequences. It aims at architectural timing channels.
+
+==== Access to extension state: `Smstateen` and `Ssstateen`
+
+A higher privilege level can deny lower levels access to the
+state added by optional extensions. Software that does not save or manage this
+state can thus keep it from becoming an architectural residual-state channel.
+
+* `Smstateen` defines `mstateen*`, and also `sstateen*` and `hstateen*` when the
+  corresponding privilege levels exist.
+* `Ssstateen` only provides `sstateen*` and `hstateen*`.
+* A level configures access for the levels below it, never for itself.
+* An implemented bit can be read-only zero when the controlled state does not
+  exist. A zero at a higher level forces the corresponding lower-level bit to
+  zero. cite:[riscv-smstateen-20240411]
+
+These extensions gate access. They do not save, clear,
+or partition the extension state. Once access is enabled, the
+<<glossary-os,operating system (OS)>> or the hypervisor MUST manage that state
+across contexts. They do not reset caches or predictors at a switch, and they
+do not prevent contention on other shared resources.
+
+==== Counter access: `Smcntrpmf` and `Sscofpmf`
+
+Filtering access to performance counters.
+
+* `mcounteren` and `scounteren` control whether lower privilege levels can read
+  `cycle`, `time`, `instret`, and the
+  <<glossary-hpm,hardware performance monitoring (HPM)>> counters. With the H
+  extension, hypervisor controls also govern guest access. These are access
+  gates: `mcounteren` does not stop the counters.
+* `Smcntrpmf` can inhibit `cycle` and `instret` per privilege mode, through
+  `mcyclecfg` and `minstretcfg`. Bits for an unimplemented mode are read-only
+  zero.
+* `Sscofpmf` adds the same mode filtering to the programmable HPM event
+  selectors, plus overflow state and interrupt support.
+
+cite:[riscv-privileged-20240411,riscv-smcntrpmf-20240411,riscv-sscofpmf-20240411]
+
+
+
+* Filtering is per privilege mode, not per security domain.
+* A domain switch does not give a fresh counter state.
+* Whether a guest can access counters, how they are virtualized and filtered,
+  and which values it inherits are decisions of the platform and of privileged
+  software. The extension names alone do not tell.
+
+Blocking one clock exposed through a <<glossary-csr,control and status register
+(CSR)>> does not remove time. The attacker can still compare progress with
+another allowed clock, with repeated interactions, or with an external or
+remote observation. See <<threat-model>>.
+
+==== Memory and translation fences
+
+
+* `FENCE` orders memory operations under
+  <<glossary-rvwmo,RISC-V weak memory ordering (RVWMO)>>.
+* `SFENCE.VMA` makes the page-table updates of a hart visible to its later
+  translations, and invalidates the matching local translation-cache entries.
+  Other harts need their own notification and fence.
+
+They are needed for correct memory and address-translation transitions,
+including when an ASID is reused.
+cite:[riscv-unprivileged-20240411,riscv-privileged-20240411]
+
+They specify ordering and translation-cache behaviour,
+not timing. They do not make later execution timing-independent of earlier
+microarchitectural state. They do not reset predictors, queues, or all cache
+state, and they do not prevent concurrent contention.
+
+The reverse is also true: a timing fence does not provide the memory ordering
+or translation correctness that these fences provide.
+
+==== Cache-management operations (CMOs)
+
+The CMO specification defines `Zicbom`, which operates on one
+cache block: invalidate, clean, and clean-then-invalidate (`CBO.FLUSH`). The
+operation applies to the copies of the block in the caches accessible to the
+relevant coherent agents. Cache organization and block size depend on the
+implementation.
+
+`Zicboz` zeroes a block and `Zicbop` is a prefetch hint. Neither resets cache
+state. Cache-block management and zero operations can trap, depending on the
+privilege level, control CSRs, address translation, and protection state.
+cite:[riscv-cmo-20240411]
+
+A CMO is targeted maintenance of data in caches. It is
+not a general timing barrier, and it does not clean every timing-relevant
+resource.
+
+* It can help handle residual cache state at a switch, within the platform's
+  cache topology and coherence rules.
+* It does not stop concurrent contention on caches or other resources.
+
+The timing-fence specification excludes the memory hierarchy. Security-minded 
+cache maintenance may be necessary when the threat model requires it.
+cite:[zifencetime2026draft]

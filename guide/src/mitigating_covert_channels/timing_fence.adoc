@@ -1,27 +1,124 @@
 [[timing_fence]]
-=== Timing fence
+=== Timing Fence
 
-A difficulty with partitioning is identifying security domain switches.
-There is no explicit definition of security domains in the RISC-V ISA.
-Yet there are implicit ones: privilege levels, address space identifiers (ASID), virtual machine identifiers (VMID), supervisor domain identifiers (SDID), ...
-It is possible to have the microarchitecture adapt to these implicit domain switches, implementing partitioning with respect to them.
+==== Identifying the boundary
 
-However, *separation of concerns* is necessary: the ASID value has not been designed as a security feature but as an optimization.
-Attackers could meddle with the value, searching for collisions by spawning lots of processes, for example, to control partitioning.
+A security domain is a policy concept. It is not defined by an ASID, a VMID, an
+SDID, a process, or a privilege mode but by the conjunction of them all.
 
-**(To be updated with fence.time progress)** A current RISC-V extension proposal introduces the `fence.time` timing fence, with the following semantics:
+Not all of them were designed for security. An ASID, for example, is normally a
+performance optimization. An attacker may try to cause identifier collisions or
+reuse.
 
-[NOTE]
-.fence.time semantics
-====
-The timing of any instruction or sequence of instructions that executes after FENCE.TIME must be independent of any sequence of instructions before the fence, or equivalently independent of the microarchitectural state before the fence.
-====
+The hardware lacks sufficient knowledge to take appropriate action at
+security domain boundaries. Partitioning needs to know when execution crosses 
+a security boundary for that specific microarchitectural state.
 
-In other words, the timing fence is an instruction that signals to the microarchitecture when partitioning is necessary.
 
-Optional arguments to `fence.time` can provide details about the specific security domain switch associated with the fence.
-Possible flags include *Priv* for a privilege level change, *AS* for an address space change, *SD* for a supervisor domain change, *VM* for a virtual machine change.
 
-The consequences of the fence execution on the hardware can therefore depend on the flags.
-For example, the execution of `fence.time Priv` on a core that implements spatial branch predictor state partitioning based on the privilege level does not require flushing this particular branch predictor state, while it may still trigger the flushing of other caches. The same `fence.time Priv` execution on a core without spatial branch predictor state partitioning should trigger a flush of the corresponding state.
-`fence.time` without any flags is the strictest version and should imply a complete flush of the microarchitectural state.
+==== The five instructions
+
+The Zifencetime extension provides five instructions, without
+operands. Each one tells the local hart to isolate timing across a specific
+boundary:
+
+[cols="2,5",options="header"]
+|===
+|Instruction |Typical boundary
+
+|`FENCE.TIME`
+|A full timing fence, for the state of the current privilege mode and of less
+privileged modes. Use it when a narrower boundary cannot tell the domains
+apart, for example when an ASID is reused.
+
+|`SFENCE.PRIV.TIME`
+|A privilege boundary: younger execution becomes timing-independent of older
+execution in less privileged modes.
+
+|`SFENCE.TIME`
+|An address-space switch, normally when the ASID changes.
+
+|`HFENCE.TIME`
+|A virtual-machine switch, normally when the VMID changes.
+
+|`MFENCE.TIME`
+|A supervisor-domain switch, normally when the SDID changes.
+|===
+
+==== The guarantee
+
+Within the scope of the instruction, the timing of instructions after a
+completed timing fence MUST be independent of the instructions before it. In
+other words, it must be independent of the earlier microarchitectural state.
+
+The guarantee is local to the hart, and it excludes the memory hierarchy.
+Cache-based covert channels may therefore need explicit cache-management
+operations. `FENCE.TIME` does not mean that the whole microarchitecture is
+flushed.
+
+==== Keeping partitioned state
+
+A boundary-specific fence may keep some state, but only if the implementation
+securely partitions that state by the named boundary. The kept state must not
+be able to carry a timing dependency across the switch.
+
+* `SFENCE.TIME` may keep state securely partitioned by ASID.
+* `HFENCE.TIME` may keep state securely partitioned by VMID.
+* `MFENCE.TIME` may keep state securely partitioned by SDID.
+
+Tagging state with an identifier is not enough: the tagging must actually
+provide isolation (see <<spatial-partitioning>>).
+
+==== Where each instruction can execute
+
+The <<glossary-privilege-modes,privilege modes>> are machine (M),
+hypervisor-extended supervisor (HS), supervisor (S), virtual supervisor (VS),
+user (U), and virtual user (VU). The <<glossary-tsr-vtsr,trap controls>> `TSR`
+(trap `SRET`) and `VTSR` (virtual trap `SRET`) are bits of the status
+registers.
+
+* `FENCE.TIME` can execute in M, HS/S, VS, U, and VU modes.
+** If `mstatus.TSR=1`, executing it in S or HS mode is illegal.
+** If `hstatus.VTSR=1`, executing it in VS mode raises a virtual-instruction
+   exception.
+** Neither control affects M, U, or VU modes.
+* `SFENCE.PRIV.TIME` and `SFENCE.TIME` can execute in M, HS/S, and VS modes.
+  They are illegal in U mode, and raise a virtual-instruction exception in VU
+  mode.
+* `HFENCE.TIME` exists only with the H extension, and can execute only in M or
+  HS mode. It raises a virtual-instruction exception when `V=1`, and is illegal
+  in U mode.
+* `MFENCE.TIME` can execute only in M mode. In any other mode, it raises an
+  illegal-instruction exception.
+
+`TSR` and `VTSR` only affect `FENCE.TIME`, not the four other instructions.
+
+==== Guaranty precisions
+
+The specification guarantees this: after a completed timing fence, later execution
+on the local hart is timing-independent of earlier execution, within the scope
+named by the instruction. The memory hierarchy is excluded.
+
+The guarantee applies to *all* state within the named scope. An implementation
+cannot escape it by leaving a structure out of its list, it would be out of spec.
+State may keep a domain's influence only if secure partitioning prevents that 
+influence from crossing the boundary.
+
+The specification does not list every structure. For example, it does not say how
+translation-related structures relate to the memory-hierarchy exclusion: it would
+depends on the specific system.
+
+Additionnally
+* Architecturally, a timing fence that completes without trapping is a
+  no operation (NOP). Its effects on security and performance
+  can still be large.
+* It does not replace memory or translation fences.
+* The specification does not defines a release-time protocol around a domain switch:
+how the timing fence itself is kept constant-time.
+* It does not promise total timing protection: the hardware implementation and
+  the remaining channels still need evaluation (see <<covert_evaluation>>).
+
+The <<timing-fence-examples,usage examples>> show how software could use the
+extension.
+
+
