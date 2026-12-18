@@ -1,0 +1,356 @@
+[[timing-fence-examples]]
+=== Timing-fence integration examples
+
+The five instructions in <<timing_fence>> identify architectural boundaries;
+an operating-system object is not automatically a security domain. This section
+shows concrete insertion points in existing software, rather than abstract
+context-switch stages.
+
+The excerpts are pinned to Linux v6.12, commit
+`adc218676eef25575469234709c2d87185ca223a`, and OpenSBI v1.6, commit
+`bd613dd92113f683052acfb23d9dc8ba60029e0a`. Each listing links to its original
+file and line range. Linux excerpts retain their upstream GPL licensing;
+the OpenSBI excerpt is from a BSD-2-Clause source file.
+
+==== Reading the source diffs
+
+* A leading space marks unchanged upstream source, including its original comments.
+* A leading `+` marks a proposed addition, rendered in green. The plus sign is
+  a diff marker, not part of the C or assembly instruction.
+* These are insertion-only *excerpt diffs*, not complete patch files. No
+  upstream operation is removed, and no omitted code is represented as if it
+  were part of the source.
+* C examples use GNU inline assembly with a `memory` clobber to constrain
+  compiler movement of memory accesses. That clobber is not a hardware memory
+  fence, nor does it specify ordering of every compiler-generated instruction.
+
+[IMPORTANT]
+====
+These additions are proposed integration examples, not code already present
+in Linux or OpenSBI and not validated production patches. They require hardware
+implementing the extension, assembler support for the new mnemonics, and
+privilege/trap controls that allow the instructions to execute or be correctly
+emulated. In particular, the kernel's uses of `FENCE.TIME` require a compatible
+`TSR`/`VTSR` policy. Blindly inserting these instructions on an unsupported
+machine can cause illegal-instruction exceptions; in early trap entry this can
+cause recursive failure.
+====
+
+The Linux examples assume an MMU-enabled S/HS-mode kernel; the KVM examples
+also require H. The M-mode firmware example has an additional SDID prerequisite
+explained below. Existing `SFENCE.VMA`, `HFENCE.GVMA`, I-cache maintenance,
+CSR updates, register saves, and interrupt handling remain necessary.
+
+The chosen placements are explicit proposals: after selecting an address-space
+context, at the first instruction of the supervisor trap handler, or just before
+a guest/domain handoff. The extension does not define the complete
+CSR-switch and speculation protocol. A hardware/software implementation must
+validate these placements, including work performed after the fence and before
+the incoming domain actually runs; this guide does not turn them into normative
+ordering rules.
+
+==== `FENCE.TIME`: Linux switches without distinct ASIDs
+
+Linux's scheduler calls `switch_mm_irqs_off()` when switching to a task with
+an `mm`; see
+https://github.com/torvalds/linux/blob/adc218676eef25575469234709c2d87185ca223a/kernel/sched/core.c[`context_switch()` in `kernel/sched/core.c`].
+On RISC-V, `switch_mm()` calls `set_mm()`, which selects the ASID allocator
+path or `set_mm_noasid()`. When the allocator is disabled, successive address
+spaces use the same hardware ASID, zero: different page-table roots do not
+provide distinct ASID-based timing partitions.
+
+Here is the complete no-ASID helper. The added fence is immediately after
+its existing `satp` write and local translation flush, before it returns to
+the rest of the switch path.
+
+Source: https://github.com/torvalds/linux/blob/adc218676eef25575469234709c2d87185ca223a/arch/riscv/mm/context.c#L200-L205[Linux `arch/riscv/mm/context.c`, lines 200-205].
+
+[[fence-noasid-excerpt]]
+.Proposed full timing fence in `set_mm_noasid()`
+[source,diff,options="autofit,unbreakable"]
+----
+ static void set_mm_noasid(struct mm_struct *mm)
+ {
+ 	/* Switch the page table and blindly nuke entire local TLB */
+ 	csr_write(CSR_SATP, virt_to_pfn(mm->pgd) | satp_mode);
+ 	local_flush_tlb_all_asid(0);
++	asm volatile("fence.time" ::: "memory");
+ }
+----
+
+The added `FENCE.TIME` separates state attributable to S/HS and less-privileged
+execution without relying on a fresh ASID. It does not replace
+`local_flush_tlb_all_asid(0)`, which remains responsible for translation
+correctness. This demonstration conservatively treats every address-space
+change through this helper as a security boundary.
+
+ASID reuse when the allocator is enabled is handled by the `FENCE.TIME`
+branch in <<fence-asid-excerpt>>. It is the same reason for choosing the broad
+instruction: an identifier's old and new owners must not share residual state.
+A software allocation version is not an extra architectural ASID field.
+
+For same-address-space threads, Linux has a different behavior. The beginning
+of `switch_mm()` is unchanged upstream code:
+
+Source: https://github.com/torvalds/linux/blob/adc218676eef25575469234709c2d87185ca223a/arch/riscv/mm/context.c#L318-L324[Linux `arch/riscv/mm/context.c`, lines 318-324].
+
+[source,c]
+----
+void switch_mm(struct mm_struct *prev, struct mm_struct *next,
+	struct task_struct *task)
+{
+	unsigned int cpu;
+
+	if (unlikely(prev == next))
+		return;
+----
+
+Thus neither helper insertion covers a switch between two principals sharing
+one `mm`. Such a runtime needs its own trusted `FENCE.TIME` boundary and
+architectural isolation policy. This is not a claim that ordinary Linux
+threads sharing memory become isolated by adding a timing fence.
+
+==== `SFENCE.PRIV.TIME`: the first instruction of Linux trap entry
+
+Linux's `handle_exception` begins by swapping `tp` with `CSR_SCRATCH`.
+Its existing branch distinguishes a user-origin entry from an already-kernel
+entry. An operandless fence can be inserted before that swap without consuming
+a temporary register or overwriting unsaved register state.
+
+Source: https://github.com/torvalds/linux/blob/adc218676eef25575469234709c2d87185ca223a/arch/riscv/kernel/entry.S#L95-L105[Linux `arch/riscv/kernel/entry.S`, lines 95-105].
+
+[[fence-priv-excerpt]]
+.Proposed conservative fence at every `handle_exception` entry
+[source,diff,options="autofit,unbreakable"]
+----
+ SYM_CODE_START(handle_exception)
++	sfence.priv.time
+ 	/*
+ 	 * If coming from userspace, preserve the user thread pointer and load
+ 	 * the kernel thread pointer.  If we came from the kernel, the scratch
+ 	 * register will contain 0, and we should continue on the current TP.
+ 	 */
+ 	csrrw tp, CSR_SCRATCH, tp
+ 	bnez tp, .Lsave_context
+ 
+ .Lrestore_kernel_tpsp:
+ 	csrr tp, CSR_SCRATCH
+----
+
+The instruction executes in the kernel's privilege mode, not in the
+trapped U-mode program. This deliberately fences *every* entry through this
+handler, including supervisor-origin interrupts and exceptions; it avoids
+inventing a conditional privilege test that would disturb the scratch-register
+protocol. A user-only optimization would need a separately reviewed placement
+and preserved origin information.
+
+The guarantee remains directional: younger execution is isolated from older
+less-privileged execution within the instruction's scope. It is not general
+isolation between arbitrary supervisor handlers. The fence also cannot protect
+trap dispatch or any other activity before it executes. The existing prologue
+and subsequent dispatch are retained, not replaced by the fence.
+
+==== `SFENCE.TIME`: Linux ASID switches, with a reuse fallback
+
+With the ASID allocator enabled, `set_mm_asid()` ends at
+`switch_mm_fast`, where it writes `satp`. Both its fast and slow paths reach
+this label. Earlier in the slow path, Linux consumes the current CPU's
+`context_tlb_flush_pending` bit and sets `need_flush_tlb`. On allocator
+rollover, `__flush_context()` marks the CPUs for this deferred translation
+flush; see
+https://github.com/torvalds/linux/blob/adc218676eef25575469234709c2d87185ca223a/arch/riscv/mm/context.c#L60-L91[the rollover bookkeeping] and
+https://github.com/torvalds/linux/blob/adc218676eef25575469234709c2d87185ca223a/arch/riscv/mm/context.c#L175-L189[the pending-flush check].
+
+The following adds a timing decision *after* the existing translation decision.
+The original two-line `if` is deliberately untouched: every green line is an
+addition, including the new condition and its fallback.
+
+Source: https://github.com/torvalds/linux/blob/adc218676eef25575469234709c2d87185ca223a/arch/riscv/mm/context.c#L191-L198[Linux `arch/riscv/mm/context.c`, lines 191-198].
+
+[[fence-asid-excerpt]]
+.Proposed ASID-boundary fence at the tail of `set_mm_asid()`
+[source,diff,options="autofit,unbreakable"]
+----
+ switch_mm_fast:
+ 	csr_write(CSR_SATP, virt_to_pfn(mm->pgd) |
+ 		  (cntx2asid(cntx) << SATP_ASID_SHIFT) |
+ 		  satp_mode);
+ 
+ 	if (need_flush_tlb)
+ 		local_flush_tlb_all();
++
++	if (need_flush_tlb)
++		asm volatile("fence.time" ::: "memory");
++	else
++		asm volatile("sfence.time" ::: "memory");
+ }
+----
+
+Under this demonstration policy:
+
+* A pending rollover cleanup executes the existing `SFENCE.VMA` helper and
+  then `FENCE.TIME`, removing reliance on state tagged with recycled ASIDs.
+* Other allocator-enabled address-space switches execute `SFENCE.TIME`.
+  State may remain only if it is securely partitioned by ASID; tagging entries
+  while sharing eviction or replacement state is not sufficient.
+
+`need_flush_tlb` is an existing deferred-cleanup flag, not a new security-domain
+identifier or a precise test that the immediately previous task owns the recycled
+ASID. The broad branch is intentionally conservative. This example relies on
+Linux's allocator lifetime rules and the rollover cleanup running on each affected
+hart before reused identifiers are trusted there; it is not a general recipe for
+an unrelated allocator or a same-`mm` compartment switch.
+
+After the helper returns, Linux still performs the remainder of its context
+switch, including deferred I-cache work in `switch_mm()`. The inserted fence
+does not make that remainder constant-time or prove that it cannot reintroduce
+a timing dependency. Those properties require separate implementation review.
+
+==== `HFENCE.TIME`: KVM guest entry and VMID recycling
+
+Linux KVM stores a VMID in `vcpu->kvm->arch.vmid`: all vCPUs of one VM share
+that VM identity. In the RISC-V run loop, the existing final request/version
+check and local TLB sanitization precede `kvm_riscv_vcpu_enter_exit()`.
+The excerpt below inserts the timing fence immediately before that call,
+after `guest_timing_enter_irqoff()`; this portion of the run loop has local
+interrupts and preemption disabled.
+
+The example deliberately fences each guest entry rather than inventing a
+`previous_vm` field. When VMID allocation is enabled it uses `HFENCE.TIME`;
+when no usable VMID bits are available, the existing
+`kvm_riscv_gstage_vmid_bits()` query selects the broad fallback.
+
+Source: https://github.com/torvalds/linux/blob/adc218676eef25575469234709c2d87185ca223a/arch/riscv/kvm/vcpu.c#L830-L845[Linux `arch/riscv/kvm/vcpu.c`, lines 830-845].
+
+[[fence-guest-excerpt]]
+.Proposed timing fence immediately before KVM enters a vCPU
+[source,diff,options="autofit,unbreakable"]
+----
+ 		/*
+ 		 * Cleanup stale TLB enteries
+ 		 *
+ 		 * Note: This should be done after G-stage VMID has been
+ 		 * updated using kvm_riscv_gstage_vmid_ver_changed()
+ 		 */
+ 		kvm_riscv_local_tlb_sanitize(vcpu);
+ 
+ 		trace_kvm_entry(vcpu);
+ 
+ 		guest_timing_enter_irqoff();
+ 
++		if (!kvm_riscv_gstage_vmid_bits())
++			asm volatile("fence.time" ::: "memory");
++		else
++			asm volatile("hfence.time" ::: "memory");
+ 		kvm_riscv_vcpu_enter_exit(vcpu);
+ 
+ 		vcpu->mode = OUTSIDE_GUEST_MODE;
+ 		vcpu->stat.exits++;
+----
+
+A switch between two vCPUs of the same VM is not by itself a new VM boundary.
+This always-entry policy may do unnecessary work, but does not claim that a
+vCPU number names a separate timing partition. It also does not replace the
+standard G-stage fences or establish isolation of the host code that ran before
+the insertion. Guest-state restoration still occurs inside the called helper.
+
+*VMID recycling needs a second insertion.* Using only the entry excerpt would
+leave the lifetime of retained VMID-partitioned state unaddressed. On VMID
+rollover, `kvm_riscv_gstage_vmid_update()` advances its software version and
+uses `on_each_cpu_mask()` to run the existing all-guest translation-flush
+callback on online CPUs, forcing running guests to exit. Add the full timing
+fence to that callback, not just to the allocating CPU's local path:
+
+Source: https://github.com/torvalds/linux/blob/adc218676eef25575469234709c2d87185ca223a/arch/riscv/kvm/vmid.c#L66-L69[Linux `arch/riscv/kvm/vmid.c`, lines 66-69].
+
+[[fence-vmid-reuse-excerpt]]
+.Proposed full timing cleanup in KVM's VMID-rollover callback
+[source,diff,options="autofit,unbreakable"]
+----
+ static void __local_hfence_gvma_all(void *info)
+ {
+ 	kvm_riscv_local_hfence_gvma_all();
++	asm volatile("fence.time" ::: "memory");
+ }
+----
+
+The existing remote invocation and translation cleanup are preserved; see
+https://github.com/torvalds/linux/blob/adc218676eef25575469234709c2d87185ca223a/arch/riscv/kvm/vmid.c#L89-L110[the rollover caller].
+The added `FENCE.TIME` supplies a local timing cleanup on each callback CPU,
+so the example does not treat a recycled numeric VMID as a fresh partition.
+Together these excerpts illustrate an entry-and-reuse policy, not a new
+hardware VMID generation field. Guest re-entry, CPU hotplug, migration, and
+the absence of late recontamination still need an end-to-end review.
+
+==== `MFENCE.TIME`: OpenSBI supervisor-domain context restore
+
+OpenSBI's `switch_to_next_domain_context()` is a real M-mode switching path.
+Before the excerpt below it reassigns the hart, reconfigures PMP, and swaps
+supervisor CSRs including `satp`. The excerpt restores the target trap context,
+then either returns for an initialized domain or directly starts an uninitialized
+boot hart with `sbi_hart_switch_mode()`.
+
+[IMPORTANT]
+====
+An OpenSBI `struct sbi_domain` is not automatically an architectural SDID.
+This particular insertion is conditional on a platform defining that association,
+its lifetime, and its activation point before the fence. Neither the cited
+OpenSBI code nor the extension supplies that mapping. Without it, use the
+M-mode `FENCE.TIME` fallback under a defined switching policy instead of
+claiming SDID-based isolation. No fictional SDID CSR write is added here.
+====
+
+Source: https://github.com/riscv-software-src/opensbi/blob/bd613dd92113f683052acfb23d9dc8ba60029e0a/lib/sbi/sbi_domain_context.c#L138-L158[OpenSBI `lib/sbi/sbi_domain_context.c`, lines 138-158].
+
+[[fence-domain-excerpt]]
+.Proposed domain fence before both OpenSBI target-resumption paths
+[source,diff,options="autofit,unbreakable"]
+----
+ 	/* Save current trap state and restore target domain's trap state */
+ 	trap_ctx = sbi_trap_get_context(scratch);
+ 	sbi_memcpy(&ctx->trap_ctx, trap_ctx, sizeof(*trap_ctx));
+ 	sbi_memcpy(trap_ctx, &dom_ctx->trap_ctx, sizeof(*trap_ctx));
+ 
+ 	/* Mark current context structure initialized because context saved */
+ 	ctx->initialized = true;
+ 
++	asm volatile("mfence.time" ::: "memory");
++
+ 	/* If target domain context is not initialized or runnable */
+ 	if (!dom_ctx->initialized) {
+ 		/* Startup boot HART of target domain */
+ 		if (current_hartid() == target_dom->boot_hartid)
+ 			sbi_hart_switch_mode(target_dom->boot_hartid,
+ 					     target_dom->next_arg1,
+ 					     target_dom->next_addr,
+ 					     target_dom->next_mode,
+ 					     false);
+ 		else
+ 			sbi_hsm_hart_stop(scratch, true);
+ 	}
+ }
+----
+
+Placing the fence before `if (!dom_ctx->initialized)` covers both the ordinary
+return path and the first-entry path that may leave through
+`sbi_hart_switch_mode()` without returning. An insertion only after that
+`if` would miss the latter path. The example assumes the target is a supervisor
+domain; the general firmware routine can also start other supported target modes.
+
+PMP changes, CSR restoration, and any required translation synchronization remain
+separate correctness requirements. As with KVM, this position does not isolate
+firmware work before the fence or establish a constant-time handoff afterwards.
+
+==== Scope and validation of an actual port
+
+All these additions retain the local-hart and memory-hierarchy exclusions of
+Zifencetime. Cache state, shared-resource contention, and sibling-hart interference
+need their own platform policy; a `memory` clobber does not change that scope.
+A fence on the old hart does not sanitize a new hart after migration.
+
+An actual port must also validate compiler and CPU ordering, outstanding requests,
+interrupt/preemption behavior, and any code between the fence and domain entry.
+A timing fence can remove covered residual state without hiding the observable
+latency of the switch itself. Padding or another history-independent release
+policy may therefore be needed. These requirements are why the source diffs are
+precise insertion proposals, not a claim that the full system is timing-isolated.

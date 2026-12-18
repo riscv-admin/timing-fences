@@ -27,7 +27,8 @@ include::git_sha.adoc[]
 :toclevels: 4
 :source-highlighter: pygments
 ifdef::backend-pdf[]
-:source-highlighter: coderay
+:source-highlighter: rouge
+:rouge-style: github
 endif::[]
 :table-caption: Table
 :figure-caption: Figure
@@ -48,6 +49,6 @@ include::colophon.adoc[]
 include::understanding_threat.adoc[]
 include::mitigating_covert_channels.adoc[]
 
-//Note that the index must precede the bibliography for both to work within the same book.
-include::index.adoc[]
 include::bibliography.adoc[]
+
+include::glossary.adoc[]

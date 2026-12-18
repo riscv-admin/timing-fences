@@ -1,9 +1,24 @@
 [[mitigating-covert-channels]]
 == Mitigating Covert Channels
 
+A timing channel needs a shared resource and a way to observe it. A
+mitigation removes one of these: it clears the shared state, separates the
+resource, or makes the observation useless. This chapter first presents the
+three general approaches, then the system issues that limit them, and finally
+the timing fence and how software uses it.
 
 include::mitigating_covert_channels/first_principles.adoc[]
+
 include::mitigating_covert_channels/temporal_partitioning.adoc[]
+
 include::mitigating_covert_channels/spatial_partitioning.adoc[]
+
 include::mitigating_covert_channels/scrambling.adoc[]
+
 include::mitigating_covert_channels/timing_fence.adoc[]
+
+include::mitigating_covert_channels/complementary_mechanisms.adoc[]
+
+// include::mitigating_covert_channels/software_lifecycle.adoc[]
+
+// include::mitigating_covert_channels/timing_fence_examples.adoc[]

@@ -126,7 +126,7 @@ VHDL, at which a design is written and formally verified before synthesis.
 RISC-V architecture.
 
 |[[glossary-sdid]]SDID
-|Supervisor-domain identifier. A proposed identifier for selecting a
+|Supervisor-domain identifier. An identifier for selecting a
 supervisor-domain timing boundary.
 
 |[[glossary-smt]]SMT
