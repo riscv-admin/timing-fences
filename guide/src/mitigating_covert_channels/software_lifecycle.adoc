@@ -9,37 +9,38 @@ identifier is not, by itself, a reason to fence. Choosing the instruction is a
 policy decision, made before choosing where to insert it.
 cite:[zifencetime2026draft]
 
-[cols="2,4",options="header"]
+[cols="3,3,6",options="header"]
 |===
-|Instruction |Use it when
+|Transition |Instruction |What to check
 
-|`FENCE.TIME`
-|The narrower boundaries cannot tell the incoming domain apart. For example:
-a compartment switch inside the same address space, no usable ASID or VMID, or
-a reused ASID, VMID, or SDID. It is the safe choice between the old and new
-owners of a recycled identifier.
-
+|Entering a supervisor handler from a lower privilege level
 |`SFENCE.PRIV.TIME`
-|A supervisor handler must make its own work independent of the earlier work of
-a less privileged domain, for example on a trap-entry path. It does not
-separate two supervisor domains from each other.
+|The handler needs timing isolation from the less privileged code that ran
+before it. This fence does not isolate one supervisor domain from another.
 
+|Switching between address spaces
 |`SFENCE.TIME`
-|The boundary is between address spaces, and each live owner has a stable,
-active ASID. The ASID is an identifier, not the domain: the state kept by the
-instruction must really be securely partitioned by ASID.
+|Each live address space has its own stable, active ASID. The hardware must
+securely partition any state it retains by ASID. Distinct ASIDs alone are
+not enough.
 
+|Switching between virtual machines (<<glossary-vcpu-vm,VMs>>)
 |`HFENCE.TIME`
-|The boundary is between virtual machines with stable, active VMIDs, on a hart
-that implements H. Switching between virtual central processing units
-(<<glossary-vcpu-vm,vCPUs>>) of the same virtual machine
-(<<glossary-vcpu-vm,VM>>) is not automatically a VM boundary.
+|The hart implements the H extension, and each VM has its own stable, active
+VMID. Switching between virtual CPUs (<<glossary-vcpu-vm,vCPUs>>) in the same
+VM is not, by itself, a VM switch.
 
+|Switching between platform-defined supervisor domains
 |`MFENCE.TIME`
-|M-mode platform software has defined a supervisor-domain policy that maps each
-domain to an SDID, including its ownership, lifetime, and activation. Without
-such a platform definition, the <<glossary-opensbi,OpenSBI>> implementation of
-the RISC-V Supervisor Binary Interface (SBI) does not justify this choice.
+|M-mode software defines which domain owns each SDID, how long it owns it,
+and how to activate it. Using <<glossary-opensbi,OpenSBI>> alone does not
+establish this policy.
+
+|Switching domains when no narrower fence can distinguish them
+|`FENCE.TIME`
+|Examples include switching compartments within one address space, switching
+without a usable ASID or VMID, and reassigning an ASID, VMID, or SDID to a
+new owner.
 |===
 
 The privilege and trap rules of <<timing_fence>> still apply. A deployment
