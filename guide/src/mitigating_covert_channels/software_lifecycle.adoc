@@ -1,13 +1,10 @@
 [[software-lifecycle]]
-=== Software Boundary Lifecycle
+=== Choosing the instruction
 
-==== Choosing the instruction
 
 A timing fence is used at a policy boundary between security domains, as set
-by the <<threat-model,threat model>>. A scheduler changing an object or an
-identifier is not, by itself, a reason to fence. Choosing the instruction is a
-policy decision, made before choosing where to insert it.
-cite:[zifencetime2026draft]
+by the <<threat-model,threat model>>. Different boundaries require different
+fences.
 
 Consider a trap from user mode into a supervisor handler. If the handler's
 timing must be independent of what the user code did before the trap,
@@ -18,10 +15,9 @@ supervisor domains from each other.
 When two domains run at the same privilege level, the hardware needs another
 way to tell them apart. For example, when switching address spaces, software
 can use `SFENCE.TIME` if each live address space has its own stable, active
-ASID. Different ASIDs alone are not enough: the hardware must also keep any
-state it retains securely partitioned by ASID.
+ASID.
 
-The same distinction applies to virtual machines (<<glossary-vcpu-vm,VMs>>).
+The same distinction applies to virtual machines.
 On a hart that implements the H extension, software can use `HFENCE.TIME`
 when switching between VMs with distinct, stable, active VMIDs. Switching
 between virtual CPUs (<<glossary-vcpu-vm,vCPUs>>) of the same VM does not
@@ -29,131 +25,14 @@ cross a VM boundary.
 
 A platform can also assign an SDID to each supervisor domain. Before software
 can use `MFENCE.TIME`, M-mode software must define which domain owns each
-SDID, how long that ownership lasts, and how the SDID becomes active. Using
-<<glossary-opensbi,OpenSBI>> alone does not establish such a policy.
+SDID, how long that ownership lasts, and how the SDID becomes active.
 
-What if two compartments share an address space? Their ASID is the same, so
+What if two different security domains share an address space? Their ASID is the same, so
 `SFENCE.TIME` cannot tell them apart. If no narrower fence distinguishes the
 domains, use `FENCE.TIME`. This also covers switches without a usable ASID
 or VMID and the handoff from the old owner of an ASID, VMID, or SDID to its
 new owner.
 
-The privilege and trap rules of <<timing_fence>> still apply. A deployment
+The privilege and trap rules of <<timing_fence>> still apply. Software
 MUST NOT choose an instruction that can trap at its intended privilege level,
 virtualization state, or trap-control setting.
-
-This guidance does not define an <<glossary-abi,application binary interface
-(ABI)>>, an encoding, a <<glossary-csr,CSR>>, or an SDID mechanism.
-
-==== Lifecycle checklist
-
-This checklist is an order for reviewing a design, not a sequence of
-instructions. Architectural maintenance and identity changes go where the
-platform's validated switching protocol requires them.
-
-. *Define the domains and the direction.* Identify the outgoing and incoming
-  domains and what each is allowed to observe. Check that the transition is a
-  sequential/residual-state one, not a concurrent one.
-+
-A process, an `mm`, an ASID, a VMID, or an SDID can help choose a fence, but
-none of them defines a domain. A switch inside the same `mm` needs its own
-trusted boundary policy.
-
-. *Make sure the hart can execute the fence.* Before scheduling a boundary on a
-  hart, check that:
-+
-* the hart implements the extension, and H for `HFENCE.TIME`,
-* the toolchain accepts the chosen instruction and keeps it in place.
-
-+
-The specification defines no discovery interface and no ABI for unsupported
-instructions. A heterogeneous system must limit this policy to eligible harts,
-or use another, separately specified isolation design. Executing an unsupported
-or forbidden instruction is not a fallback for timing isolation. On an early
-trap-entry path, the fence also needs a trap policy that cannot recurse.
-
-. *Allocate, activate, and revoke identities.* Give a fresh ASID, VMID, or
-  platform-defined SDID to each live domain. Activate its architectural
-  context. Track its lifetime on every hart that can run it.
-+
-Before revoking or reusing an identifier, remove the residual influence of
-every old owner, with the platform's cross-hart protocol. A recycled number is
-not a fresh partition. The instruction does not say in which order identity
-activation, translation synchronization, and the timing fence must happen: the
-platform must define it.
-
-. *Quiesce the outgoing execution.* Pending requests, deferred work,
-  interrupts, and preemption can carry the outgoing domain's influence past the
-  boundary. Account for them.
-+
-Nested exceptions and preemption create more entry and resume paths. Each path
-needs the same identity, eligibility, and timing argument. Do not assume a
-single linear switch.
-
-. *Place the fence in the right direction.* The guarantee is directional:
-+
-* at entry, the fence makes the younger incoming or handler work independent of
-  the older outgoing work, within its scope,
-* at exit, it comes before the release or the rest of the switch.
-
-+
-The platform must justify which path executes the fence, and why the rest of
-the handoff code cannot restore the old influence before the incoming domain
-runs. Register saving, interrupt, CSR, and access-control work are still needed.
-
-. *Complete and release the handoff.* Before releasing the incoming domain,
-  check that all memory and translation operations happened where the protocol
-  requires.
-+
-Work after the fence, such as restoring the context or deferred maintenance,
-can still have timing effects. The duration of the switch can itself reveal the
-outgoing history. The platform must justify its release-time policy.
-
-. *Repeat for migration and hotplug.* The guarantee is local to one hart.
-  Before a migrated domain runs, the destination hart needs its own reviewed
-  boundary treatment. The paths for
-  <<glossary-cpu,central processing unit (CPU)>> online/offline and for
-  identifier reuse must not skip it.
-
-==== Compiler barriers, memory fences, timing fences
-
-These three solve different problems:
-
-* A compiler barrier, such as a `memory` clobber in C, stops the compiler from
-  moving memory accesses. It is not a hardware fence.
-* `SFENCE.VMA`, `HFENCE.GVMA`, and related instructions keep their role for
-  translation correctness.
-* A timing fence provides local-hart timing isolation, and
-  excludes the memory hierarchy.
-
-None of them replaces another.
-
-==== Applying the checklist to the examples
-
-The source excerpts in <<timing-fence-examples>> show concrete insertion
-points. They are not a universal placement protocol. Each one raises a specific
-question:
-
-* The Linux no-ASID and ASID paths, especially <<fence-asid-excerpt>>, raise
-  the ordering and ASID-reuse question. Their existing translation cleanup does
-  not show when recycled state is safe.
-* The <<glossary-kvm,Kernel-based Virtual Machine (KVM)>> entry and
-  VMID-rollover excerpts show that an entry fence and a reuse cleanup must cover
-  different paths, including remote harts.
-* The OpenSBI domain excerpt shows the SDID prerequisite: it is valid only once
-  the platform has defined how domains map to SDIDs and how SDIDs are
-  activated.
-* The trap-entry excerpt shows why a fence must be legal and safe from
-  recursion before it is used in the first instructions of an exception path.
-
-These examples leave four prerequisites to the specification and the platform:
-
-* a policy for support discovery and for the toolchain,
-* the order of identity, translation, and timing operations,
-* how SDIDs are allocated and activated,
-* quiescence and release-time treatment for pending work.
-
-Hardware validation MUST also show that the implemented scope of the chosen
-fence covers the residual state claimed by the policy. A successful build, or
-the <<glossary-nop,NOP>>-like architectural result of the instruction, is not
-evidence of timing security.

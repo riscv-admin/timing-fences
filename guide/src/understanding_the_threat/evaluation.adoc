@@ -104,10 +104,6 @@ needed to decide whether a measured dependence is significant:
 * Run a negative control: the same test where the sender's symbol is not used,
   or where the mitigation is known to be effective. The mutual information
   measured in this case gives the noise floor of the setup.
-* Alternatively, shuffle the association between sent and received symbols
-  many times and compute the mutual information of each shuffled sample. A
-  measured value above, for example, the 95th percentile of these shuffled
-  values is unlikely to be due to chance. cite:[chothia2011]
 * Run a positive control on the unmitigated design, for example without 
   switching security domains between sender and receiver, 
   to check that the test can detect the channel at all.

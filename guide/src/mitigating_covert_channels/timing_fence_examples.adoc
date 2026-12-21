@@ -1,3 +1,7 @@
+This is AI generated to provide some inspirational examples.
+Should not be integrated in the guide.
+
+
 [[timing-fence-examples]]
 === Timing-fence integration examples
 

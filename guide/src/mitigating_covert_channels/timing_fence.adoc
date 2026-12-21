@@ -53,7 +53,7 @@ other words, it must be independent of the earlier microarchitectural state.
 
 The guarantee is local to the hart, and it excludes the memory hierarchy.
 Cache-based covert channels may therefore need explicit cache-management
-operations. `FENCE.TIME` does not mean that the whole microarchitecture is
+operations: `FENCE.TIME` does not mean that the whole microarchitecture is
 flushed.
 
 ==== Keeping partitioned state

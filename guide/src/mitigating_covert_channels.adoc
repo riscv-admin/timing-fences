@@ -17,8 +17,9 @@ include::mitigating_covert_channels/scrambling.adoc[]
 
 include::mitigating_covert_channels/timing_fence.adoc[]
 
+include::mitigating_covert_channels/software_lifecycle.adoc[]
+
 include::mitigating_covert_channels/complementary_mechanisms.adoc[]
 
-// include::mitigating_covert_channels/software_lifecycle.adoc[]
 
 // include::mitigating_covert_channels/timing_fence_examples.adoc[]
