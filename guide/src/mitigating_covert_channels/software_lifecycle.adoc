@@ -9,47 +9,41 @@ identifier is not, by itself, a reason to fence. Choosing the instruction is a
 policy decision, made before choosing where to insert it.
 cite:[zifencetime2026draft]
 
-[cols="3,3,6",options="header"]
-|===
-|Transition |Instruction |What to check
+Consider a trap from user mode into a supervisor handler. If the handler's
+timing must be independent of what the user code did before the trap,
+`SFENCE.PRIV.TIME` provides that isolation. It works because the two sides
+of the boundary run at different privilege levels. It cannot isolate two
+supervisor domains from each other.
 
-|Entering a supervisor handler from a lower privilege level
-|`SFENCE.PRIV.TIME`
-|The handler needs timing isolation from the less privileged code that ran
-before it. This fence does not isolate one supervisor domain from another.
+When two domains run at the same privilege level, the hardware needs another
+way to tell them apart. For example, when switching address spaces, software
+can use `SFENCE.TIME` if each live address space has its own stable, active
+ASID. Different ASIDs alone are not enough: the hardware must also keep any
+state it retains securely partitioned by ASID.
 
-|Switching between address spaces
-|`SFENCE.TIME`
-|Each live address space has its own stable, active ASID. The hardware must
-securely partition any state it retains by ASID. Distinct ASIDs alone are
-not enough.
+The same distinction applies to virtual machines (<<glossary-vcpu-vm,VMs>>).
+On a hart that implements the H extension, software can use `HFENCE.TIME`
+when switching between VMs with distinct, stable, active VMIDs. Switching
+between virtual CPUs (<<glossary-vcpu-vm,vCPUs>>) of the same VM does not
+cross a VM boundary.
 
-|Switching between virtual machines (<<glossary-vcpu-vm,VMs>>)
-|`HFENCE.TIME`
-|The hart implements the H extension, and each VM has its own stable, active
-VMID. Switching between virtual CPUs (<<glossary-vcpu-vm,vCPUs>>) in the same
-VM is not, by itself, a VM switch.
+A platform can also assign an SDID to each supervisor domain. Before software
+can use `MFENCE.TIME`, M-mode software must define which domain owns each
+SDID, how long that ownership lasts, and how the SDID becomes active. Using
+<<glossary-opensbi,OpenSBI>> alone does not establish such a policy.
 
-|Switching between platform-defined supervisor domains
-|`MFENCE.TIME`
-|M-mode software defines which domain owns each SDID, how long it owns it,
-and how to activate it. Using <<glossary-opensbi,OpenSBI>> alone does not
-establish this policy.
-
-|Switching domains when no narrower fence can distinguish them
-|`FENCE.TIME`
-|Examples include switching compartments within one address space, switching
-without a usable ASID or VMID, and reassigning an ASID, VMID, or SDID to a
+What if two compartments share an address space? Their ASID is the same, so
+`SFENCE.TIME` cannot tell them apart. If no narrower fence distinguishes the
+domains, use `FENCE.TIME`. This also covers switches without a usable ASID
+or VMID and the handoff from the old owner of an ASID, VMID, or SDID to its
 new owner.
-|===
 
 The privilege and trap rules of <<timing_fence>> still apply. A deployment
 MUST NOT choose an instruction that can trap at its intended privilege level,
 virtualization state, or trap-control setting.
 
-This table only picks a boundary. It does not relax the trap rules, and it does
-not define an <<glossary-abi,application binary interface (ABI)>>, an encoding,
-a <<glossary-csr,CSR>>, or an SDID mechanism.
+This guidance does not define an <<glossary-abi,application binary interface
+(ABI)>>, an encoding, a <<glossary-csr,CSR>>, or an SDID mechanism.
 
 ==== Lifecycle checklist
 
